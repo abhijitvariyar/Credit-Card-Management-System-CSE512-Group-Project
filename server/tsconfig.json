@@ -1,17 +1,14 @@
 {
+  // Type checking only (npm run typecheck). Node runs the .ts files directly.
   "compilerOptions": {
     "target": "ES2023",
     "module": "NodeNext",
-    "moduleResolution": "NodeNext",
     "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true,
-    "esModuleInterop": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
-    "outDir": "dist",
-    "rootDir": ".",
     "types": ["node"]
   },
   "include": ["src", "test"]

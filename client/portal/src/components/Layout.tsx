@@ -1,12 +1,13 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
-import { setSession } from "../api/session";
-import { useSession } from "../lib/hooks";
+import { api, setSession } from "../api";
+import { useSession } from "../lib";
 
 export function Layout() {
   const session = useSession();
   const navigate = useNavigate();
 
   function logout() {
+    api.logout().catch(() => {}); // forget the token on the server too
     setSession(null);
     navigate("/login", { replace: true });
   }

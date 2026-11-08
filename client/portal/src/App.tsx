@@ -1,7 +1,7 @@
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { RequireAuth, homeFor } from "./components/RequireAuth";
-import { useSession } from "./lib/hooks";
+import { useSession } from "./lib";
 import { LoginPage } from "./pages/LoginPage";
 import { CustomerDetailPage } from "./pages/admin/CustomerDetailPage";
 import { CustomersPage } from "./pages/admin/CustomersPage";

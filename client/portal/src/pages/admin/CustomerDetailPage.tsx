@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { ApiError, api } from "../../api/client";
-import type { Account, Customer } from "../../api/types";
+import { ApiError, api, type Account, type Customer } from "../../api";
 import { AccountsTable } from "../../components/AccountsTable";
 import { CustomerForm } from "../../components/CustomerForm";
 import { Alert, RegionBadge, Spinner } from "../../components/ui";
-import { fullName } from "../../lib/format";
-import { useAsync } from "../../lib/hooks";
+import { fullName, useAsync } from "../../lib";
 import { ConfirmDialog, EditAccountDialog, OpenAccountForm } from "./AccountDialogs";
 
 export function CustomerDetailPage() {

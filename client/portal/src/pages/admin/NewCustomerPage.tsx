@@ -1,6 +1,5 @@
 import { Link, useNavigate } from "react-router";
-import { api } from "../../api/client";
-import type { CustomerInput } from "../../api/types";
+import { api, type CustomerInput } from "../../api";
 import { CustomerForm } from "../../components/CustomerForm";
 
 export function NewCustomerPage() {

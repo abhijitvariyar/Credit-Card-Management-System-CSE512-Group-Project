@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import type { Account } from "../api/types";
-import { money, shortDate } from "../lib/format";
+import type { Account } from "../api";
+import { money, shortDate } from "../lib";
 import { StatusBadge, UtilizationBar } from "./ui";
 
 export function AccountsTable({

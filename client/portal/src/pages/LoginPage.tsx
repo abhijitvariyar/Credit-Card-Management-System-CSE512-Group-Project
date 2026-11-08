@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
-import { ApiError, api } from "../api/client";
-import { setSession } from "../api/session";
+import { api, setSession } from "../api";
 import { homeFor } from "../components/RequireAuth";
 import { Alert, Field } from "../components/ui";
-import { useSession } from "../lib/hooks";
+import { useSession } from "../lib";
 
 export function LoginPage() {
   const session = useSession();
@@ -29,7 +28,7 @@ export function LoginPage() {
       const allowed = from && (s.role === "admin" ? from.startsWith("/admin") : from.startsWith("/me"));
       navigate(allowed ? from : homeFor(s.role), { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Sign-in failed. Please try again.");
+      setError((err as Error).message);
       setBusy(false);
     }
   }
@@ -44,28 +43,16 @@ export function LoginPage() {
         <p className="muted">Sign in with your staff or customer account.</p>
         <Alert>{error}</Alert>
         <Field label="Username">
-          {(a) => (
-            <input
-              {...a}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-              autoFocus
-              required
-            />
-          )}
+          <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required />
         </Field>
         <Field label="Password">
-          {(a) => (
-            <input
-              {...a}
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              required
-            />
-          )}
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
         </Field>
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}

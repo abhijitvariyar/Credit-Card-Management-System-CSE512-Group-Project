@@ -1,39 +1,27 @@
 {
   "name": "cse512-server",
-  "version": "0.1.0",
   "private": true,
   "description": "Credit card management API on CockroachDB (CSE512 Group 10)",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "dev:memory": "tsx watch src/dev/memory-server.ts",
-    "start": "node dist/index.js",
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "create-admin": "tsx src/scripts/create-admin.ts"
+    "dev": "node --watch --env-file-if-exists=.env src/index.ts",
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "db:start": "cd \"${TMPDIR:-/tmp}\" && cockroach start-single-node --insecure --store=type=mem,size=1GiB --listen-addr=localhost:26257 --http-addr=localhost:8080",
+    "db:seed": "cockroach sql --insecure --host=localhost -e 'CREATE DATABASE IF NOT EXISTS bank' && cat sql/schema.sql sql/seed.sql | cockroach sql --insecure --host=localhost -d bank",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc"
   },
   "dependencies": {
-    "bcryptjs": "^3.0.3",
-    "dotenv": "^18.0.9",
     "express": "^5.3.0",
-    "jsonwebtoken": "^9.0.3",
-    "pg": "^8.23.1",
-    "zod": "^4.6.7"
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
-    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
-    "@types/supertest": "^7.2.1",
-    "supertest": "^7.3.2",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "typescript": "^7.0.2"
   }
 }

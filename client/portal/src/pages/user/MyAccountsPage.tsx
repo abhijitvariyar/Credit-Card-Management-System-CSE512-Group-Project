@@ -1,8 +1,7 @@
-import { api } from "../../api/client";
+import { api } from "../../api";
 import { AccountsTable } from "../../components/AccountsTable";
 import { Alert, Spinner } from "../../components/ui";
-import { fullName, money } from "../../lib/format";
-import { useAsync, useSession } from "../../lib/hooks";
+import { fullName, money, useAsync, useSession } from "../../lib";
 
 /** Customer home (read-only in v1): profile summary and accounts. Cards and transactions come in later milestones. */
 export function MyAccountsPage() {

@@ -1,8 +1,7 @@
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { api } from "../../api/client";
+import { api } from "../../api";
 import { Alert, RegionBadge, Spinner } from "../../components/ui";
-import { fullName } from "../../lib/format";
-import { useAsync, useDebounced } from "../../lib/hooks";
+import { fullName, useAsync, useDebounced } from "../../lib";
 
 const PAGE_SIZE = 20;
 

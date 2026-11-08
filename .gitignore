@@ -1,3 +1,4 @@
 docs
 certs
 .playwright-mcp
+.DS_Store

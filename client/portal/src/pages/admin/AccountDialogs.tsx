@@ -1,12 +1,8 @@
+/** The admin's account forms: open an account, edit one, and a confirm dialog for deletes. */
 import { useState, type FormEvent } from "react";
-import { ApiError, api } from "../../api/client";
-import type { Account } from "../../api/types";
+import { ApiError, api, type Account } from "../../api";
 import { Alert, Dialog, Field } from "../../components/ui";
-import { money } from "../../lib/format";
-
-function messageOf(err: unknown): string {
-  return err instanceof ApiError ? err.message : "Something went wrong. Please try again.";
-}
+import { money } from "../../lib";
 
 /** Inline form under the accounts table. */
 export function OpenAccountForm({ custNbr, onOpened }: { custNbr: string; onOpened: (a: Account) => void }) {
@@ -19,11 +15,10 @@ export function OpenAccountForm({ custNbr, onOpened }: { custNbr: string; onOpen
     setError(undefined);
     setBusy(true);
     try {
-      const a = await api.openAccount(custNbr, limit);
+      onOpened(await api.openAccount(custNbr, limit));
       setLimit("");
-      onOpened(a);
     } catch (err) {
-      setError(err instanceof ApiError ? (err.fieldErrors().creditLimit ?? err.message) : messageOf(err));
+      setError(err instanceof ApiError ? (err.fields.creditLimit ?? err.message) : String(err));
     } finally {
       setBusy(false);
     }
@@ -32,16 +27,7 @@ export function OpenAccountForm({ custNbr, onOpened }: { custNbr: string; onOpen
   return (
     <form className="inline-form" onSubmit={submit}>
       <Field label="Credit limit (USD)" error={error}>
-        {(a) => (
-          <input
-            {...a}
-            inputMode="decimal"
-            placeholder="5000.00"
-            value={limit}
-            onChange={(e) => setLimit(e.target.value)}
-            required
-          />
-        )}
+        <input inputMode="decimal" placeholder="5000.00" value={limit} onChange={(e) => setLimit(e.target.value)} required />
       </Field>
       <button type="submit" className="btn btn-primary" disabled={busy}>
         {busy ? "Opening…" : "Open account"}
@@ -50,31 +36,16 @@ export function OpenAccountForm({ custNbr, onOpened }: { custNbr: string; onOpen
   );
 }
 
-export function EditAccountDialog({
-  account,
-  onClose,
-  onSaved,
-}: {
-  account: Account | null;
-  onClose: () => void;
-  onSaved: (a: Account) => void;
-}) {
+export function EditAccountDialog(props: { account: Account | null; onClose: () => void; onSaved: (a: Account) => void }) {
+  const { account } = props;
   return (
-    <Dialog open={account !== null} title={`Edit account ${account?.acctNbr ?? ""}`} onClose={onClose}>
-      {account && <EditAccountForm key={account.acctNbr} account={account} onClose={onClose} onSaved={onSaved} />}
+    <Dialog open={account !== null} title={`Edit account ${account?.acctNbr ?? ""}`} onClose={props.onClose}>
+      {account && <EditAccountForm key={account.acctNbr} {...props} account={account} />}
     </Dialog>
   );
 }
 
-function EditAccountForm({
-  account,
-  onClose,
-  onSaved,
-}: {
-  account: Account;
-  onClose: () => void;
-  onSaved: (a: Account) => void;
-}) {
+function EditAccountForm({ account, onClose, onSaved }: { account: Account; onClose: () => void; onSaved: (a: Account) => void }) {
   const [limit, setLimit] = useState(account.creditLimit);
   const [block1, setBlock1] = useState(account.blockCode1 ?? "");
   const [block2, setBlock2] = useState(account.blockCode2 ?? "");
@@ -84,6 +55,7 @@ function EditAccountForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    // Send only what changed; an empty block code clears it.
     const patch: { creditLimit?: string; blockCode1?: string | null; blockCode2?: string | null } = {};
     if (limit.trim() !== account.creditLimit) patch.creditLimit = limit.trim();
     if (block1.trim() !== (account.blockCode1 ?? "")) patch.blockCode1 = block1.trim() || null;
@@ -96,10 +68,8 @@ function EditAccountForm({
     try {
       onSaved(await api.updateAccount(account.acctNbr, patch));
     } catch (err) {
-      if (err instanceof ApiError) {
-        setErrors(err.fieldErrors());
-        setError(err.message);
-      } else setError(messageOf(err));
+      setErrors(err instanceof ApiError ? err.fields : {});
+      setError((err as Error).message);
       setBusy(false);
     }
   }
@@ -112,14 +82,14 @@ function EditAccountForm({
       </p>
       <Alert>{error}</Alert>
       <Field label="Credit limit (USD)" error={errors.creditLimit}>
-        {(a) => <input {...a} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} required />}
+        <input inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} required />
       </Field>
       <div className="grid-2">
         <Field label="Block code 1" error={errors.blockCode1} hint="Leave empty to clear">
-          {(a) => <input {...a} maxLength={10} value={block1} onChange={(e) => setBlock1(e.target.value)} />}
+          <input maxLength={10} value={block1} onChange={(e) => setBlock1(e.target.value)} />
         </Field>
         <Field label="Block code 2" error={errors.blockCode2} hint="Leave empty to clear">
-          {(a) => <input {...a} maxLength={10} value={block2} onChange={(e) => setBlock2(e.target.value)} />}
+          <input maxLength={10} value={block2} onChange={(e) => setBlock2(e.target.value)} />
         </Field>
       </div>
       <div className="actions">
@@ -134,15 +104,8 @@ function EditAccountForm({
   );
 }
 
-/** Confirmation for destructive actions; shows the server's refusal (e.g. non-zero balance) inline. */
-export function ConfirmDialog({
-  open,
-  title,
-  body,
-  confirmLabel,
-  onConfirm,
-  onClose,
-}: {
+/** Asks before a delete and shows the server's refusal (e.g. a non-zero balance) inside the dialog. */
+export function ConfirmDialog(props: {
   open: boolean;
   title: string;
   body: string;
@@ -157,9 +120,9 @@ export function ConfirmDialog({
     setError(undefined);
     setBusy(true);
     try {
-      await onConfirm();
+      await props.onConfirm();
     } catch (err) {
-      setError(messageOf(err));
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -167,19 +130,19 @@ export function ConfirmDialog({
 
   function close() {
     setError(undefined);
-    onClose();
+    props.onClose();
   }
 
   return (
-    <Dialog open={open} title={title} onClose={close}>
-      <p>{body}</p>
+    <Dialog open={props.open} title={props.title} onClose={close}>
+      <p>{props.body}</p>
       <Alert>{error}</Alert>
       <div className="actions">
         <button type="button" className="btn btn-ghost" onClick={close} disabled={busy}>
           Cancel
         </button>
         <button type="button" className="btn btn-danger" onClick={confirm} disabled={busy}>
-          {busy ? "Working…" : confirmLabel}
+          {busy ? "Working…" : props.confirmLabel}
         </button>
       </div>
     </Dialog>

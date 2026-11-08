@@ -16,39 +16,32 @@ Cards (M4) and transactions (M5) come next.
 
 ## Run it
 
-You need the API running on port 3000. Without a database, use the in-memory API:
+The API must be running on port 3000 (see `server/README.md`: `npm run db:start`, `npm run db:seed`, `npm run dev`). Then:
 
 ```bash
-# terminal 1 — API with sample data (resets on restart)
-cd server && npm run dev:memory
-
-# terminal 2 — portal on http://localhost:5173
-cd client/portal && npm install && npm run dev
+cd client/portal && npm install && npm run dev   # http://localhost:5173
 ```
 
-Sample logins in memory mode: `admin` / `admin-password` and `ada` / `password123`.
-Against the real server (`npm run dev` in `server/`), create an admin with `npm run create-admin -- <name>`.
-
-The dev server proxies `/api/*` to `http://localhost:3000` (override with `API_URL=...`), so no CORS setup is needed.
+Sample logins: `admin` / `admin-password` and `ada` / `password123`.
+The dev server forwards `/api/*` to `http://localhost:3000` (override with `API_URL=...`), so no CORS setup is needed.
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Dev server with hot reload |
-| `npm test` | Component and API-client tests (jsdom, fetch mocked) |
 | `npm run build` | Type-check and production build to `dist/` |
 
-## Layout
+## Files
 
 ```
 src/
-  api/          client.ts (fetch wrapper, ApiError), session.ts (sign-in state), types.ts
+  api.ts        data shapes, the logged-in session, one function per API endpoint
+  lib.ts        formatting helpers and hooks (useSession, useAsync, useDebounced)
+  usStates.ts   the State dropdown
   components/   Layout, RequireAuth, CustomerForm, AccountsTable, ui (Field, Dialog, badges…)
-  pages/        LoginPage; admin/ (customers list, new, detail + account dialogs); user/ (my accounts)
-  lib/          hooks (useAsync, useSession, useDebounced), formatting, US states
-test/           vitest + Testing Library
+  pages/        LoginPage; admin/ (customer list, new, detail + account dialogs); user/ (my accounts)
 ```
 
 Notes:
-- The session (JWT) is kept in `sessionStorage`: it survives a reload and ends when the tab closes. A 401 from the API signs you out.
-- Money is shown formatted but never calculated in the browser; the server is the source of truth.
-- Light and dark themes follow the OS setting; the layout works down to phone width.
+- The session is kept in `sessionStorage`: it survives a reload and ends when the tab closes. Sign out also logs the token out on the server, and any 401 from the API returns you to the login page.
+- Money is formatted for display but never calculated in the browser; the server does the math.
+- Light and dark themes follow the OS setting, and the layout works down to phone width.

@@ -1,16 +1,12 @@
--- REFERENCE ONLY — the database workstream owns the real schema, partitioning and zone configs.
+-- Tables the server expects, from the ER diagram in the proposal (snake_case).
+-- The database workstream owns the real schema, partitioning and zone configs; this file is
+-- the contract, and `npm run db:seed` also uses it for the local single-node cluster.
 --
--- This file records the tables and columns the server code expects (src/repos/sql-repos.ts),
--- derived from the ER diagram in the project proposal. If the real schema differs (names,
--- types), either align it with this file or tell the server side so the repositories change.
---
--- Server-side expectations worth checking:
---   * IDs are INT8 with DEFAULT unique_rowid(); the server reads them back with RETURNING.
---   * Every customer-owned table has a `region` column ('west','midwest','south','northeast'),
---     which the server sets from the customer's State. It is meant to be the leading primary
---     key column so the tables can be PARTITION BY LIST (region).
---   * Lookups are by the ID alone (e.g. WHERE acct_nbr = $1), so each ID needs a UNIQUE index.
---   * app_users is new (not in the ER diagram): login table for the admin and user roles.
+--   * `region` (west / midwest / south / northeast) is the first primary-key column of every
+--     customer-owned table, so the tables can be PARTITION BY LIST (region).
+--   * Lookups are by ID alone (WHERE acct_nbr = $1), so each ID has a UNIQUE index.
+--   * app_users (not in the ER diagram) holds the logins. Passwords are plain text on purpose:
+--     the app only runs on localhost.
 
 CREATE TABLE IF NOT EXISTS demo_info (
   region          STRING NOT NULL CHECK (region IN ('west', 'midwest', 'south', 'northeast')),
@@ -62,7 +58,7 @@ CREATE TABLE IF NOT EXISTS card_info (
   prod_code       STRING NOT NULL REFERENCES product_info (prod_code),
   date_issued     TIMESTAMPTZ NOT NULL DEFAULT now(),
   date_expired    DATE NOT NULL,
-  security_code   STRING NOT NULL,      -- stored hashed, never plaintext
+  security_code   STRING NOT NULL,
   activation_flag BOOL NOT NULL DEFAULT false,
   block_code1     STRING,
   block_code2     STRING,
@@ -75,7 +71,7 @@ CREATE TABLE IF NOT EXISTS card_info (
 
 CREATE TABLE IF NOT EXISTS app_users (
   username  STRING PRIMARY KEY,
-  pw_hash   STRING NOT NULL,
+  password  STRING NOT NULL,
   role      STRING NOT NULL CHECK (role IN ('admin', 'user')),
   cust_nbr  INT8 REFERENCES demo_info (cust_nbr),
   CHECK ((role = 'user') = (cust_nbr IS NOT NULL)),
