@@ -1,0 +1,43 @@
+import { NavLink, Outlet, useNavigate } from "react-router";
+import { setSession } from "../api/session";
+import { useSession } from "../lib/hooks";
+
+export function Layout() {
+  const session = useSession();
+  const navigate = useNavigate();
+
+  function logout() {
+    setSession(null);
+    navigate("/login", { replace: true });
+  }
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true" />
+          Card Portal
+        </div>
+        <nav aria-label="Main">
+          {session?.role === "admin" ? (
+            <NavLink to="/admin/customers">Customers</NavLink>
+          ) : (
+            <NavLink to="/me">My accounts</NavLink>
+          )}
+        </nav>
+        <div className="who">
+          <span className="muted">
+            {session?.username}
+            {session?.role === "admin" && <span className="badge badge-role">admin</span>}
+          </span>
+          <button type="button" className="btn btn-ghost" onClick={logout}>
+            Sign out
+          </button>
+        </div>
+      </header>
+      <main className="content">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
