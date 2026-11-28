@@ -65,3 +65,10 @@ export function checkId(value: unknown, path = "id"): string {
   if (!/^\d{1,19}$/.test(text)) fail(path, "must be a numeric ID");
   return text;
 }
+
+/** Block codes (accounts and cards) are short text; blank or null clears the code. */
+export function checkBlockCode(value: unknown, path: string): string | null {
+  const code = value === null || value === undefined ? "" : String(value).trim();
+  if (code.length > 10) fail(path, "must be at most 10 characters");
+  return code || null;
+}

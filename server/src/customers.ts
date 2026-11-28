@@ -8,7 +8,8 @@
  */
 import { Router } from "express";
 import { canSee, currentUser, requireAdmin } from "./auth.ts";
-import { serialize, tx } from "./db.ts";
+import { recordAck, write } from "./ack.ts";
+import { tx } from "./db.ts";
 import { isUsState, regionForState } from "./regions.ts";
 import { checkFields, checkId, fail, HttpError, type Rule } from "./validate.ts";
 
@@ -74,8 +75,8 @@ customerRoutes.get("/customers", requireAdmin, async (req, res) => {
 customerRoutes.post("/customers", requireAdmin, async (req, res) => {
   const fields = checkFields(req.body, RULES);
   fields.state = fields.state!.toUpperCase();
-  if ((req.body.country ?? "US") !== "US") fail("country", "only US customers are supported");
-  const login = req.body.login ? checkLogin(req.body.login) : null;
+  if ((req.body?.country ?? "US") !== "US") fail("country", "only US customers are supported");
+  const login = req.body?.login ? checkLogin(req.body.login) : null;
 
   const customer = await tx(async (sql) => {
     if (login && (await sql("SELECT 1 FROM app_users WHERE username = $1", [login.username])).length > 0) {
@@ -98,6 +99,7 @@ customerRoutes.post("/customers", requireAdmin, async (req, res) => {
     }
     return row;
   });
+  recordAck("create customer", customer.custNbr); // not queued: the customer number didn't exist yet
   res.status(201).json(customer);
 });
 
@@ -113,62 +115,67 @@ customerRoutes.get("/customers/:custNbr", async (req, res) => {
 customerRoutes.patch("/customers/:custNbr", requireAdmin, async (req, res) => {
   const custNbr = checkId(req.params.custNbr);
   const fields = checkFields(req.body, RULES, true);
-  if (Object.keys(fields).length === 0) fail("", "provide at least one field to update");
+  if (Object.keys(fields).length === 0) throw new HttpError(400, "Provide at least one field to update");
   if (fields.state) fields.state = fields.state.toUpperCase();
 
-  const customer = await serialize(custNbr, () =>
-    tx(async (sql) => {
-      const [existing] = await sql("SELECT region FROM demo_info WHERE cust_nbr = $1 FOR UPDATE", [custNbr]);
-      if (!existing) throw new HttpError(404, "Customer not found");
+  const customer = await write(custNbr, "update customer", async (sql) => {
+    const [existing] = await sql("SELECT region FROM demo_info WHERE cust_nbr = $1 FOR UPDATE", [custNbr]);
+    if (!existing) throw new HttpError(404, "Customer not found");
 
-      const region = fields.state ? regionForState(fields.state) : existing.region;
-      const columns = [...Object.keys(fields).map((f) => COLUMNS[f]), "region"];
-      const values = [...Object.values(fields), region];
-      const [row] = await sql(
-        `UPDATE demo_info SET ${columns.map((c, i) => `${c} = $${i + 2}`).join(", ")}
-          WHERE cust_nbr = $1 RETURNING ${FIELDS}`,
-        [custNbr, ...values],
-      );
+    const region = fields.state ? regionForState(fields.state) : existing.region;
+    const columns = [...Object.keys(fields).map((f) => COLUMNS[f]), "region"];
+    const values = [...Object.values(fields), region];
+    const [row] = await sql(
+      `UPDATE demo_info SET ${columns.map((c, i) => `${c} = $${i + 2}`).join(", ")}
+        WHERE cust_nbr = $1 RETURNING ${FIELDS}`,
+      [custNbr, ...values],
+    );
 
-      if (region !== existing.region) {
-        await sql("UPDATE account_info SET region = $2, date_modified = now() WHERE cust_nbr = $1", [custNbr, region]);
-        await sql(
-          "UPDATE card_info SET region = $2 WHERE acct_nbr IN (SELECT acct_nbr FROM account_info WHERE cust_nbr = $1)",
-          [custNbr, region],
-        );
+    if (region !== existing.region) {
+      await sql("UPDATE account_info SET region = $2, date_modified = now() WHERE cust_nbr = $1", [custNbr, region]);
+      for (const table of ["card_info", "trans_info"]) {
+        await sql(`UPDATE ${table} SET region = $2 WHERE acct_nbr IN (SELECT acct_nbr FROM account_info WHERE cust_nbr = $1)`, [
+          custNbr,
+          region,
+        ]);
       }
-      return row;
-    }),
-  );
+    }
+    return row;
+  });
   res.json(customer);
 });
 
-// Delete a customer with their accounts, cards and login. Refused while any account has a balance.
+// Delete a customer with their accounts, cards, transactions and login. Refused while any account has a balance.
 customerRoutes.delete("/customers/:custNbr", requireAdmin, async (req, res) => {
   const custNbr = checkId(req.params.custNbr);
 
-  const result = await serialize(custNbr, () =>
-    tx(async (sql) => {
-      const [customer] = await sql("SELECT 1 FROM demo_info WHERE cust_nbr = $1 FOR UPDATE", [custNbr]);
-      if (!customer) throw new HttpError(404, "Customer not found");
+  const result = await write(custNbr, "delete customer", async (sql) => {
+    const [customer] = await sql("SELECT 1 FROM demo_info WHERE cust_nbr = $1 FOR UPDATE", [custNbr]);
+    if (!customer) throw new HttpError(404, "Customer not found");
 
-      const accounts = await sql("SELECT acct_nbr, balance FROM account_info WHERE cust_nbr = $1 FOR UPDATE", [custNbr]);
-      const withBalance = accounts.filter((a) => Number(a.balance) !== 0);
-      if (withBalance.length > 0) {
-        const list = withBalance.map((a) => `${a.acct_nbr} (balance ${a.balance})`).join(", ");
-        throw new HttpError(409, `Customer has accounts with a non-zero balance: ${list}`);
-      }
+    const accounts = await sql("SELECT acct_nbr, balance FROM account_info WHERE cust_nbr = $1 FOR UPDATE", [custNbr]);
+    const withBalance = accounts.filter((a) => Number(a.balance) !== 0);
+    if (withBalance.length > 0) {
+      const list = withBalance.map((a) => `${a.acct_nbr} (balance ${a.balance})`).join(", ");
+      throw new HttpError(409, `Customer has accounts with a non-zero balance: ${list}`);
+    }
 
-      const cards = await sql(
-        "DELETE FROM card_info WHERE acct_nbr IN (SELECT acct_nbr FROM account_info WHERE cust_nbr = $1) RETURNING card_nbr",
-        [custNbr],
-      );
-      await sql("DELETE FROM account_info WHERE cust_nbr = $1", [custNbr]);
-      await sql("DELETE FROM app_users WHERE cust_nbr = $1", [custNbr]);
-      await sql("DELETE FROM demo_info WHERE cust_nbr = $1", [custNbr]);
-      return { custNbr, deletedAccounts: accounts.length, deletedCards: cards.length };
-    }),
-  );
+    await sql("DELETE FROM trans_info WHERE acct_nbr IN (SELECT acct_nbr FROM account_info WHERE cust_nbr = $1)", [custNbr]);
+    const cards = await sql(
+      "DELETE FROM card_info WHERE acct_nbr IN (SELECT acct_nbr FROM account_info WHERE cust_nbr = $1) RETURNING card_nbr",
+      [custNbr],
+    );
+    // Other customers' accounts that transferred to these ones no longer have a transfer account.
+    await sql(
+      `UPDATE account_info SET transfer_to_account = NULL, date_modified = now()
+        WHERE transfer_to_account IN (SELECT acct_nbr FROM account_info WHERE cust_nbr = $1)`,
+      [custNbr],
+    );
+    await sql("DELETE FROM account_info WHERE cust_nbr = $1", [custNbr]);
+    await sql("DELETE FROM app_users WHERE cust_nbr = $1", [custNbr]);
+    await sql("DELETE FROM demo_info WHERE cust_nbr = $1", [custNbr]);
+    return { custNbr, deletedAccounts: accounts.length, deletedCards: cards.length };
+  });
   res.json(result);
 });
 

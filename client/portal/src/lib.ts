@@ -6,10 +6,12 @@ import { getSession, subscribe } from "./api";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const date = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric" });
+const time = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** "1500.00" → "$1,500.00" */
 export const money = (amount: string) => usd.format(Number(amount));
 export const shortDate = (iso: string) => date.format(new Date(iso));
+export const dateTime = (iso: string) => time.format(new Date(iso));
 export const fullName = (c: { firstName: string; middleName: string | null; lastName: string }) =>
   [c.firstName, c.middleName, c.lastName].filter(Boolean).join(" ");
 export const regionLabel = (region: string) => region[0]!.toUpperCase() + region.slice(1); // "west" → "West"

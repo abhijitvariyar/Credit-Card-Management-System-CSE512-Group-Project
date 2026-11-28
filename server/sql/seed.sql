@@ -1,6 +1,11 @@
 -- Sample data for the local cluster (npm run db:seed).
 -- Logins: admin / admin-password (bank staff) and ada / password123 (customer 1).
 
+INSERT INTO product_info (prod_code, prod_name, interest_rate) VALUES
+  ('CLASSIC', 'Classic',        19.99),
+  ('GOLD',    'Gold Rewards',   22.49),
+  ('PLAT',    'Platinum',       24.99);
+
 INSERT INTO demo_info (region, cust_nbr, first_name, last_name, prim_phone_no, email, address_line1, city, state) VALUES
   ('west',      1, 'Ada',       'Lovelace', '+1 555 010 1000', 'ada.lovelace@example.com',      '100 Main St', 'Tempe',        'AZ'),
   ('northeast', 2, 'Grace',     'Hopper',   '+1 555 010 1001', 'grace.hopper@example.com',      '101 Main St', 'New York',     'NY'),
@@ -33,3 +38,24 @@ INSERT INTO account_info (region, acct_nbr, cust_nbr, credit_limit, balance, ope
 INSERT INTO app_users (username, password, role, cust_nbr) VALUES
   ('admin', 'admin-password', 'admin', NULL),
   ('ada',   'password123',    'user',  1);
+
+-- Card numbers pass the Luhn check. A blocked card has a reason code (L lost, S stolen, F fraud).
+INSERT INTO card_info (region, acct_nbr, card_nbr, embosser_name, prod_code, date_expired, security_code,
+                       activation_flag, block_code1, bill_addr_line1) VALUES
+  ('west',      1001, '4000000000001000', 'ADA LOVELACE',  'GOLD',    '2029-11-30', '123', true,  NULL, '100 Main St'),
+  ('west',      1002, '4000000000002008', 'ADA LOVELACE',  'CLASSIC', '2029-11-30', '456', false, NULL, '100 Main St'),
+  ('northeast', 1003, '4000000000003006', 'GRACE HOPPER',  'PLAT',    '2029-11-30', '789', true,  'L',  '101 Main St'),
+  ('midwest',   1004, '4000000000004004', 'ALAN TURING',   'CLASSIC', '2029-11-30', '321', true,  NULL, '102 Main St'),
+  ('west',      1007, '4000000000005001', 'DONALD KNUTH',  'GOLD',    '2029-11-30', '654', true,  NULL, '106 Main St');
+
+-- History that adds up to each account's balance (approved debits - approved credits).
+INSERT INTO trans_info (region, acct_nbr, card_nbr, trans_amt, dest_desc, debit_flag, status, decline_reason) VALUES
+  ('west',      1001, '4000000000001000',  200.00, 'Grocery Mart',    true, 'approved', NULL),
+  ('west',      1001, '4000000000001000',   50.00, 'Coffee House',    true, 'approved', NULL),
+  ('west',      1002, '4000000000002008',   20.00, 'Book Store',      true, 'declined', 'Card not activated'),
+  ('northeast', 1003, NULL,                375.00, 'Opening balance', true, 'approved', NULL),
+  ('midwest',   1004, '4000000000004004', 1100.00, 'Airline Tickets', true, 'approved', NULL),
+  ('south',     1005, NULL,               3600.00, 'Opening balance', true, 'approved', NULL),
+  ('west',      1007, '4000000000005001', 1250.00, 'Electronics',     true, 'approved', NULL),
+  ('west',      1009, NULL,               4800.00, 'Opening balance', true, 'approved', NULL),
+  ('west',      1010, NULL,               1100.00, 'Opening balance', true, 'approved', NULL);

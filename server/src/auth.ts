@@ -1,8 +1,9 @@
 /**
  * Login and logout, plus the checks every other route uses.
  *
- * Two roles from the design: "admin" (bank staff) and "user" (a customer, who may only see
- * their own records). Passwords are stored in plain text and a login token is a random id
+ * Three roles: "admin" (bank staff), "user" (a customer, who may only see their own records)
+ * and "master" (operations, who may only see the cluster dashboard). The master login comes
+ * from the server's .env, not the database, so it works while the cluster is degraded. Passwords are stored in plain text and a login token is a random id
  * kept in memory: the app only runs on localhost, so code-level hardening is left out.
  * Restarting the server logs everyone out.
  */
@@ -11,7 +12,10 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { tx } from "./db.ts";
 import { HttpError } from "./validate.ts";
 
-export type User = { username: string; role: "admin" | "user"; custNbr: string | null };
+export type User = { username: string; role: "admin" | "user" | "master"; custNbr: string | null };
+
+const MASTER_USERNAME = (process.env.MASTER_USERNAME ?? "master").toLowerCase();
+const MASTER_PASSWORD = process.env.MASTER_PASSWORD ?? "master-password";
 
 /** token → logged-in user */
 const sessions = new Map<string, User>();
@@ -23,6 +27,11 @@ export const authRoutes = Router();
 authRoutes.post("/auth/login", async (req, res) => {
   const username = String(req.body?.username ?? "").trim().toLowerCase();
   const password = String(req.body?.password ?? "");
+  if (username === MASTER_USERNAME && password === MASTER_PASSWORD) {
+    const token = randomUUID();
+    sessions.set(token, { username, role: "master", custNbr: null });
+    return void res.json({ token, role: "master", custNbr: null });
+  }
   const [row] = await tx((sql) =>
     sql("SELECT username, password, role, cust_nbr FROM app_users WHERE username = $1", [username]),
   );
@@ -46,9 +55,16 @@ export function requireLogin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-/** Middleware: only lets admins through. Use after requireLogin. */
-export function requireAdmin(_req: Request, res: Response, next: NextFunction) {
-  if (currentUser(res).role !== "admin") throw new HttpError(403, "Only admins can do this");
+/** Middleware: only lets one role through. Use after requireLogin. */
+export const requireRole = (role: User["role"]) => (_req: Request, res: Response, next: NextFunction) => {
+  if (currentUser(res).role !== role) throw new HttpError(403, `Only ${role}s can do this`);
+  next();
+};
+export const requireAdmin = requireRole("admin");
+
+/** Middleware: keeps the master (dashboard-only) account away from banking data. */
+export function refuseMaster(_req: Request, res: Response, next: NextFunction) {
+  if (currentUser(res).role === "master") throw new HttpError(403, "The master account can only use the dashboard");
   next();
 }
 

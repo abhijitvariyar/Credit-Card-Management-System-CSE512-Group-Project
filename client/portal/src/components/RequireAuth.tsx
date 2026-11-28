@@ -13,4 +13,4 @@ export function RequireAuth({ role, children }: { role?: Role; children: ReactNo
   return children;
 }
 
-export const homeFor = (role: Role) => (role === "admin" ? "/admin/customers" : "/me");
+export const homeFor = (role: Role) => ({ admin: "/admin/customers", user: "/me", master: "/dashboard" })[role];

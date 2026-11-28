@@ -29,8 +29,12 @@ const ssl = certs
     }
   : false;
 
-const nodes = (process.env.DB_NODES ?? "localhost:26257").split(",").map((address) => {
-  const [host, port = "26257"] = address.trim().split(":");
+/** Counters since the server started, shown on the dashboard. */
+export const stats = { retries: 0, failovers: 0 };
+
+// Each entry is host:sqlPort[:httpPort]; the HTTP port (default 8080) serves CockroachDB's metrics.
+export const nodes = (process.env.DB_NODES ?? "localhost:26257").split(",").map((entry) => {
+  const [host, port = "26257", httpPort = "8080"] = entry.trim().split(":");
   const pool = new pg.Pool({
     host,
     port: Number(port),
@@ -40,10 +44,15 @@ const nodes = (process.env.DB_NODES ?? "localhost:26257").split(",").map((addres
     ssl,
     max: 10,
     connectionTimeoutMillis: 3000, // a dead node can't hang a request
-    query_timeout: 15000,
+    query_timeout: 5000, // a node that accepts connections but stops answering fails fast too
   });
-  pool.on("error", () => {}); // an idle connection dropped; the next query reconnects
-  return { address: address.trim(), pool, downUntil: 0, lastError: null as string | null };
+  // A node dying drops its connections. Without these listeners a dropped connection is an
+  // uncaught error that stops the server. With them, an idle connection is just replaced, and
+  // one in use fails its next query, which tx() retries on another node.
+  pool.on("error", () => {});
+  pool.on("connect", (client) => client.on("error", () => {}));
+  const httpUrl = `${certs ? "https" : "http"}://${host}:${httpPort}`;
+  return { address: `${host}:${port}`, httpUrl, pool, downUntil: 0, lastError: null as string | null };
 });
 type Node = (typeof nodes)[number];
 
@@ -71,12 +80,19 @@ async function connect() {
       return { node, client: await node.pool.connect() };
     } catch (err) {
       markDown(node, err);
+      stats.failovers++; // try the next node
     }
   }
   throw new HttpError(503, "No database node is reachable");
 }
 
-/** Checks every node with SELECT 1 (used by GET /health). */
+/** Closes every pool, so a script can exit. */
+export const closeDb = () => Promise.all(nodes.map((n) => n.pool.end()));
+
+/** Nodes that failed their last check or connection (an empty list means all are up). */
+export const downNodes = () => nodes.filter((n) => n.downUntil !== 0).map((n) => n.address);
+
+/** Checks every node with SELECT 1 (GET /health, and the monitor every 2 s). */
 export async function nodeHealth() {
   return Promise.all(
     nodes.map(async (node) => {
@@ -129,6 +145,7 @@ export async function tx<T>(work: (sql: Sql) => Promise<T>): Promise<T> {
       }
       const retry = err?.code === "40001" || lostConnection;
       if (retry && attempt < MAX_ATTEMPTS) {
+        stats.retries++;
         await new Promise((r) => setTimeout(r, 20 * 2 ** attempt)); // back off: 40, 80, 160 ms…
         continue;
       }

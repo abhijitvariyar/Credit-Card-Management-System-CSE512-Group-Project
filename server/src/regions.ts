@@ -6,7 +6,7 @@
  * so the database can partition those tables by region (PARTITION BY LIST) and keep each
  * region's data on the node started with the matching --attrs.
  */
-const STATES_BY_REGION = {
+export const STATES_BY_REGION = {
   northeast: ["CT", "ME", "MA", "NH", "RI", "VT", "NJ", "NY", "PA"],
   midwest: ["IL", "IN", "MI", "OH", "WI", "IA", "KS", "MN", "MO", "NE", "ND", "SD"],
   south: ["DE", "DC", "FL", "GA", "MD", "NC", "SC", "VA", "WV", "AL", "KY", "MS", "TN", "AR", "LA", "OK", "TX"],

@@ -25,8 +25,9 @@ export function LoginPage() {
       setSession(s);
       const from = (location.state as { from?: string } | null)?.from;
       // Only return to the page they came from if it belongs to their role's area.
-      const allowed = from && (s.role === "admin" ? from.startsWith("/admin") : from.startsWith("/me"));
-      navigate(allowed ? from : homeFor(s.role), { replace: true });
+      const area = { admin: "/admin", user: "/me", master: "/dashboard" }[s.role];
+      const allowed = from?.startsWith(area);
+      navigate(allowed ? from! : homeFor(s.role), { replace: true });
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

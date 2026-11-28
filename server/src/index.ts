@@ -5,17 +5,24 @@
  *   POST /auth/login, /auth/logout     see auth.ts
  *   /customers…                        see customers.ts
  *   /customers/:id/accounts, /accounts… see accounts.ts
+ *   /products, /customers/:id/cards, /accounts/:id/cards, /cards…  see cards.ts
+ *   /transactions, /accounts/:id/payments, /customers/:id/transactions  see transactions.ts
+ *   GET  /metrics                      cluster dashboard data, master only (see metrics.ts)
  *
  * Errors are sent as { error: { message, details? } } with the matching HTTP status.
  */
 import express, { type NextFunction, type Request, type Response } from "express";
 import { accountRoutes } from "./accounts.ts";
-import { authRoutes, requireLogin } from "./auth.ts";
+import { authRoutes, refuseMaster, requireLogin } from "./auth.ts";
+import { cardRoutes } from "./cards.ts";
 import { customerRoutes } from "./customers.ts";
 import { nodeHealth } from "./db.ts";
+import { metricRoutes, startMonitor, timeRequests } from "./metrics.ts";
+import { transactionRoutes } from "./transactions.ts";
 import { HttpError } from "./validate.ts";
 
 const app = express();
+app.use(timeRequests);
 app.use(express.json());
 
 app.get("/health", async (_req, res) => {
@@ -26,8 +33,12 @@ app.get("/health", async (_req, res) => {
 
 app.use(authRoutes);
 app.use(requireLogin); // every route below needs a logged-in user
+app.use(metricRoutes); // master only
+app.use(refuseMaster); // banking routes below: admins and users only
 app.use(customerRoutes);
 app.use(accountRoutes);
+app.use(cardRoutes);
+app.use(transactionRoutes);
 
 app.use((req: Request) => {
   throw new HttpError(404, `Route ${req.method} ${req.path} not found`);
@@ -48,4 +59,5 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 const port = Number(process.env.PORT ?? 3000);
+startMonitor();
 app.listen(port, () => console.log(`Server on http://localhost:${port} (db nodes: ${process.env.DB_NODES ?? "localhost:26257"})`));

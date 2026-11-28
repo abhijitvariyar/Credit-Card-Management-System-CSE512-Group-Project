@@ -9,8 +9,9 @@
  */
 import { Router } from "express";
 import { canSee, currentUser, requireAdmin } from "./auth.ts";
-import { serialize, tx, type Sql } from "./db.ts";
-import { checkId, checkMoney, fail, HttpError } from "./validate.ts";
+import { write } from "./ack.ts";
+import { tx, type Sql } from "./db.ts";
+import { checkBlockCode, checkId, checkMoney, fail, HttpError } from "./validate.ts";
 
 /** Columns returned to the client, renamed to the API's camelCase names. */
 const FIELDS = `acct_nbr AS "acctNbr", region, cust_nbr AS "custNbr",
@@ -23,24 +24,22 @@ export const accountRoutes = Router();
 
 accountRoutes.post("/customers/:custNbr/accounts", requireAdmin, async (req, res) => {
   const custNbr = checkId(req.params.custNbr);
-  const creditLimit = checkMoney(req.body.creditLimit, "creditLimit");
-  const transferTo = req.body.transferToAccount ? checkId(req.body.transferToAccount, "transferToAccount") : null;
+  const creditLimit = checkMoney(req.body?.creditLimit, "creditLimit");
+  const transferTo = req.body?.transferToAccount ? checkId(req.body.transferToAccount, "transferToAccount") : null;
 
-  const account = await serialize(custNbr, () =>
-    tx(async (sql) => {
-      const [customer] = await sql("SELECT region FROM demo_info WHERE cust_nbr = $1 FOR UPDATE", [custNbr]);
-      if (!customer) throw new HttpError(404, "Customer not found");
-      if (transferTo) await mustExist(sql, transferTo);
+  const account = await write(custNbr, "open account", async (sql) => {
+    const [customer] = await sql("SELECT region FROM demo_info WHERE cust_nbr = $1 FOR UPDATE", [custNbr]);
+    if (!customer) throw new HttpError(404, "Customer not found");
+    if (transferTo) await mustExist(sql, transferTo);
 
-      // The account lives in its owner's region fragment.
-      const [row] = await sql(
-        `INSERT INTO account_info (region, cust_nbr, credit_limit, balance, open_to_buy, transfer_to_account)
-         VALUES ($1, $2, $3, 0, $3, $4) RETURNING ${FIELDS}`,
-        [customer.region, custNbr, creditLimit, transferTo],
-      );
-      return row;
-    }),
-  );
+    // The account lives in its owner's region fragment.
+    const [row] = await sql(
+      `INSERT INTO account_info (region, cust_nbr, credit_limit, balance, open_to_buy, transfer_to_account)
+       VALUES ($1, $2, $3, 0, $3, $4) RETURNING ${FIELDS}`,
+      [customer.region, custNbr, creditLimit, transferTo],
+    );
+    return row;
+  });
   res.status(201).json(account);
 });
 
@@ -77,62 +76,62 @@ accountRoutes.patch("/accounts/:acctNbr", requireAdmin, async (req, res) => {
     : checkId(body.transferToAccount, "transferToAccount");
   if (transferTo === acctNbr) fail("transferToAccount", "cannot be the account itself");
   if ([creditLimit, blockCode1, blockCode2, transferTo].every((v) => v === undefined)) {
-    fail("", "provide at least one field to update");
+    throw new HttpError(400, "Provide at least one field to update");
   }
 
-  const account = await serialize(await ownerOf(acctNbr), () =>
-    tx(async (sql) => {
-      const [current] = await sql("SELECT balance FROM account_info WHERE acct_nbr = $1 FOR UPDATE", [acctNbr]);
-      if (!current) throw new HttpError(404, "Account not found");
+  const account = await write(await ownerOf(acctNbr), "update account", async (sql) => {
+    const [current] = await sql("SELECT balance FROM account_info WHERE acct_nbr = $1 FOR UPDATE", [acctNbr]);
+    if (!current) throw new HttpError(404, "Account not found");
 
-      const sets = ["date_modified = now()"];
-      const params: unknown[] = [acctNbr];
-      const set = (column: string, value: unknown) => {
-        params.push(value);
-        sets.push(`${column} = $${params.length}`);
-      };
-      if (creditLimit !== undefined) {
-        if (Number(creditLimit) < Number(current.balance)) {
-          throw new HttpError(409, `New credit limit ${creditLimit} is below the current balance ${current.balance}`);
-        }
-        set("credit_limit", creditLimit);
-        sets.push(`open_to_buy = $${params.length}::DECIMAL - balance`);
+    const sets = ["date_modified = now()"];
+    const params: unknown[] = [acctNbr];
+    const set = (column: string, value: unknown) => {
+      params.push(value);
+      sets.push(`${column} = $${params.length}`);
+    };
+    if (creditLimit !== undefined) {
+      if (Number(creditLimit) < Number(current.balance)) {
+        throw new HttpError(409, `New credit limit ${creditLimit} is below the current balance ${current.balance}`);
       }
-      if (blockCode1 !== undefined) set("block_code1", blockCode1);
-      if (blockCode2 !== undefined) set("block_code2", blockCode2);
-      if (transferTo !== undefined) {
-        if (transferTo) await mustExist(sql, transferTo);
-        set("transfer_to_account", transferTo);
-      }
+      set("credit_limit", creditLimit);
+      sets.push(`open_to_buy = $${params.length}::DECIMAL - balance`);
+    }
+    if (blockCode1 !== undefined) set("block_code1", blockCode1);
+    if (blockCode2 !== undefined) set("block_code2", blockCode2);
+    if (transferTo !== undefined) {
+      if (transferTo) await mustExist(sql, transferTo);
+      set("transfer_to_account", transferTo);
+    }
 
-      const [row] = await sql(`UPDATE account_info SET ${sets.join(", ")} WHERE acct_nbr = $1 RETURNING ${FIELDS}`, params);
-      return row;
-    }),
-  );
+    const [row] = await sql(`UPDATE account_info SET ${sets.join(", ")} WHERE acct_nbr = $1 RETURNING ${FIELDS}`, params);
+    return row;
+  });
   res.json(account);
 });
 
-// Close an account and remove its cards. Refused while the balance isn't 0.
+// Close an account and remove its cards and transactions. Refused while the balance isn't 0.
+// Accounts that named it as their transfer account get that link cleared.
 accountRoutes.delete("/accounts/:acctNbr", requireAdmin, async (req, res) => {
   const acctNbr = checkId(req.params.acctNbr);
 
-  const result = await serialize(await ownerOf(acctNbr), () =>
-    tx(async (sql) => {
-      const [account] = await sql("SELECT balance FROM account_info WHERE acct_nbr = $1 FOR UPDATE", [acctNbr]);
-      if (!account) throw new HttpError(404, "Account not found");
-      if (Number(account.balance) !== 0) {
-        throw new HttpError(409, `Account has a non-zero balance (${account.balance}) and cannot be closed`);
-      }
-      const cards = await sql("DELETE FROM card_info WHERE acct_nbr = $1 RETURNING card_nbr", [acctNbr]);
-      await sql("DELETE FROM account_info WHERE acct_nbr = $1", [acctNbr]);
-      return { acctNbr, deletedCards: cards.length };
-    }),
-  );
+  const result = await write(await ownerOf(acctNbr), "close account", async (sql) => {
+    const [account] = await sql("SELECT balance FROM account_info WHERE acct_nbr = $1 FOR UPDATE", [acctNbr]);
+    if (!account) throw new HttpError(404, "Account not found");
+    if (Number(account.balance) !== 0) {
+      throw new HttpError(409, `Account has a non-zero balance (${account.balance}) and cannot be closed`);
+    }
+    await sql("DELETE FROM trans_info WHERE acct_nbr = $1", [acctNbr]);
+    const cards = await sql("DELETE FROM card_info WHERE acct_nbr = $1 RETURNING card_nbr", [acctNbr]);
+    // Other accounts that transferred to this one no longer have a transfer account.
+    await sql("UPDATE account_info SET transfer_to_account = NULL, date_modified = now() WHERE transfer_to_account = $1", [acctNbr]);
+    await sql("DELETE FROM account_info WHERE acct_nbr = $1", [acctNbr]);
+    return { acctNbr, deletedCards: cards.length };
+  });
   res.json(result);
 });
 
 /** The customer who owns an account: the serialize() key for writes to it. */
-async function ownerOf(acctNbr: string): Promise<string> {
+export async function ownerOf(acctNbr: string): Promise<string> {
   const [row] = await tx((sql) => sql("SELECT cust_nbr FROM account_info WHERE acct_nbr = $1", [acctNbr]));
   if (!row) throw new HttpError(404, "Account not found");
   return row.cust_nbr;
@@ -141,11 +140,4 @@ async function ownerOf(acctNbr: string): Promise<string> {
 async function mustExist(sql: Sql, acctNbr: string) {
   const [row] = await sql("SELECT 1 FROM account_info WHERE acct_nbr = $1", [acctNbr]);
   if (!row) fail("transferToAccount", `account ${acctNbr} does not exist`);
-}
-
-/** Block codes are short text; blank or null clears the code. */
-function checkBlockCode(value: unknown, path: string): string | null {
-  const code = value === null ? "" : String(value).trim();
-  if (code.length > 10) fail(path, "must be at most 10 characters");
-  return code || null;
 }

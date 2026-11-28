@@ -6,7 +6,7 @@
 
 // ---------- data shapes (IDs and money are strings, dates are ISO strings) ----------
 
-export type Role = "admin" | "user";
+export type Role = "admin" | "user" | "master";
 export type Session = { token: string; role: Role; custNbr: string | null; username: string };
 
 export interface Customer {
@@ -41,6 +41,82 @@ export interface Account {
   balance: string;
   openToBuy: string;
   transferToAccount: string | null;
+}
+
+export interface Product {
+  prodCode: string;
+  prodName: string;
+  interestRate: string;
+}
+
+export interface Card {
+  cardNbr: string;
+  region: string;
+  acctNbr: string;
+  embosserName: string;
+  prodCode: string;
+  prodName?: string; // only in the card list
+  dateIssued: string;
+  dateExpired: string; // "2029-11-30"
+  securityCode: string;
+  active: boolean;
+  blockCode1: string | null;
+  blockCode2: string | null;
+  billAddrLine1: string | null;
+  billAddrLine2: string | null;
+  billAddrLine3: string | null;
+}
+
+export interface Transaction {
+  transactionId: string;
+  region: string;
+  acctNbr: string;
+  cardNbr: string | null; // null for payments
+  transAmt: string;
+  destDesc: string; // merchant, or "Payment"
+  debitFlag: boolean; // true: purchase, false: payment
+  status: "approved" | "declined";
+  declineReason: string | null;
+  ts: string;
+}
+
+export type Purchase = { cardNbr: string; securityCode: string; expiry: string; merchant: string; amount: string };
+
+/** GET /metrics: the server's latest cluster snapshot (master only). */
+export interface Metrics {
+  time: string | null;
+  nodes: {
+    node: string;
+    healthy: boolean;
+    lastError: string | null;
+    metrics: {
+      liveNodes: number | null;
+      replicas: number | null;
+      leaseholders: number | null;
+      underReplicated: number;
+      unavailable: number;
+      queriesPerSec: number | null;
+      cpuPercent: number | null;
+    } | null; // null when the node's HTTP port can't be reached
+  }[];
+  cluster?: { nodesUp: number; nodesTotal: number; underReplicated: number; unavailable: number };
+  app: {
+    requestsPerSec: number;
+    p50Ms: number;
+    p95Ms: number;
+    p99Ms: number;
+    errorRate: number;
+    retries: number;
+    failovers: number;
+    purchases: { approved: number; declined: number };
+  };
+  acks: {
+    full: number;
+    partial: number;
+    reconciled: number;
+    buffered: number;
+    recent: { ts: string; operation: string; custNbr: string; status: string; nodesDown: string | null; reconciledAt: string | null }[];
+  } | null;
 }
 
 // ---------- session (kept in sessionStorage: survives a reload, ends when the tab closes) ----------
@@ -119,4 +195,18 @@ export const api = {
   updateAccount: (acctNbr: string, patch: { creditLimit?: string; blockCode1?: string | null; blockCode2?: string | null }) =>
     request<Account>("PATCH", `/accounts/${acctNbr}`, patch),
   closeAccount: (acctNbr: string) => request<unknown>("DELETE", `/accounts/${acctNbr}`),
+
+  listProducts: () => request<Product[]>("GET", "/products"),
+  listCards: (custNbr: string) => request<Card[]>("GET", `/customers/${custNbr}/cards`),
+  issueCard: (acctNbr: string, prodCode: string, embosserName: string) =>
+    request<Card>("POST", `/accounts/${acctNbr}/cards`, { prodCode, embosserName }),
+  activateCard: (cardNbr: string) => request<Card>("POST", `/cards/${cardNbr}/activate`),
+  blockCard: (cardNbr: string, blockCode: string) => request<Card>("POST", `/cards/${cardNbr}/block`, { blockCode }),
+  unblockCard: (cardNbr: string) => request<Card>("POST", `/cards/${cardNbr}/unblock`),
+
+  purchase: (p: Purchase) => request<Transaction>("POST", "/transactions", p),
+  pay: (acctNbr: string, amount: string) => request<Transaction>("POST", `/accounts/${acctNbr}/payments`, { amount }),
+  listTransactions: (custNbr: string) => request<Transaction[]>("GET", `/customers/${custNbr}/transactions`),
+
+  metrics: () => request<Metrics>("GET", "/metrics"),
 };

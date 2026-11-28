@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { RequireAuth, homeFor } from "./components/RequireAuth";
@@ -7,6 +8,10 @@ import { CustomerDetailPage } from "./pages/admin/CustomerDetailPage";
 import { CustomersPage } from "./pages/admin/CustomersPage";
 import { NewCustomerPage } from "./pages/admin/NewCustomerPage";
 import { MyAccountsPage } from "./pages/user/MyAccountsPage";
+import { Spinner } from "./components/ui";
+
+// Only the master account opens the dashboard, so its code is downloaded only then.
+const DashboardPage = lazy(() => import("./pages/master/DashboardPage"));
 
 export function AppRoutes() {
   return (
@@ -49,6 +54,16 @@ export function AppRoutes() {
           element={
             <RequireAuth role="user">
               <MyAccountsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="dashboard"
+          element={
+            <RequireAuth role="master">
+              <Suspense fallback={<Spinner />}>
+                <DashboardPage />
+              </Suspense>
             </RequireAuth>
           }
         />

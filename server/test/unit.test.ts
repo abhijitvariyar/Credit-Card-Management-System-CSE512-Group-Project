@@ -1,6 +1,7 @@
 // Unit tests for the pure parts of the server: npm test (no database needed).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isCardNumber, luhnDigit } from "../src/cards.ts";
 import { serialize } from "../src/db.ts";
 import { regionForState } from "../src/regions.ts";
 import { checkFields, checkMoney, HttpError } from "../src/validate.ts";
@@ -57,4 +58,11 @@ test("checkFields trims, nulls blank optional fields and reports every bad field
     assert.ok(err instanceof HttpError && err.status === 400);
     assert.deepEqual(err.details?.map((d) => d.path), ["name", "note"]);
   }
+});
+
+test("card numbers carry a Luhn check digit", () => {
+  assert.equal(luhnDigit("411111111111111"), "1"); // the well-known test card 4111 1111 1111 1111
+  assert.ok(isCardNumber("4000000000001000"));
+  assert.ok(!isCardNumber("4000000000001001")); // one digit off
+  assert.ok(!isCardNumber("40000000000010")); // too short
 });

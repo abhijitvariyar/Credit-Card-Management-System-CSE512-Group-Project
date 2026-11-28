@@ -66,7 +66,42 @@ CREATE TABLE IF NOT EXISTS card_info (
   bill_addr_line2 STRING,
   bill_addr_line3 STRING,
   PRIMARY KEY (region, acct_nbr, card_nbr),
-  UNIQUE INDEX card_info_card_nbr_key (card_nbr)
+  UNIQUE INDEX card_info_card_nbr_key (card_nbr),
+  INDEX card_info_acct_nbr_idx (acct_nbr)
+);
+
+-- ER diagram columns plus card_nbr, status, decline_reason and ts. A purchase is a debit
+-- (debit_flag = true, adds to the balance); a payment is a credit. Declined purchases are kept
+-- too, so balance = approved debits - approved credits for every account.
+CREATE TABLE IF NOT EXISTS trans_info (
+  region          STRING NOT NULL CHECK (region IN ('west', 'midwest', 'south', 'northeast')),
+  acct_nbr        INT8 NOT NULL REFERENCES account_info (acct_nbr),
+  transaction_id  INT8 NOT NULL DEFAULT unique_rowid(),
+  dest_acct_nbr   INT8,           -- for transfers between accounts (not used yet)
+  card_nbr        STRING,         -- the card used; NULL for payments
+  trans_amt       DECIMAL(12, 2) NOT NULL CHECK (trans_amt > 0),
+  dest_desc       STRING NOT NULL, -- merchant name, or "Payment"
+  debit_flag      BOOL NOT NULL,
+  status          STRING NOT NULL CHECK (status IN ('approved', 'declined')),
+  decline_reason  STRING,
+  ts              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (region, acct_nbr, transaction_id),
+  UNIQUE INDEX trans_info_transaction_id_key (transaction_id),
+  INDEX trans_info_acct_nbr_ts_idx (acct_nbr, ts DESC)
+);
+
+-- Write acknowledgement log (server/src/ack.ts). Not partitioned: it is an operations table.
+-- FULL = all nodes were up at commit; PARTIAL = some were down (nodes_down);
+-- RECONCILED = a PARTIAL write after the cluster was whole again.
+CREATE TABLE IF NOT EXISTS write_ack_log (
+  ack_id         INT8 PRIMARY KEY DEFAULT unique_rowid(),
+  ts             TIMESTAMPTZ NOT NULL,
+  operation      STRING NOT NULL,     -- e.g. "purchase", "issue card"
+  cust_nbr       INT8 NOT NULL,       -- whose data was written
+  status         STRING NOT NULL CHECK (status IN ('FULL', 'PARTIAL', 'RECONCILED')),
+  nodes_down     STRING,
+  reconciled_at  TIMESTAMPTZ,
+  INDEX write_ack_log_status_ts_idx (status, ts DESC)
 );
 
 CREATE TABLE IF NOT EXISTS app_users (

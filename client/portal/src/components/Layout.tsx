@@ -20,16 +20,14 @@ export function Layout() {
           Card Portal
         </div>
         <nav aria-label="Main">
-          {session?.role === "admin" ? (
-            <NavLink to="/admin/customers">Customers</NavLink>
-          ) : (
-            <NavLink to="/me">My accounts</NavLink>
-          )}
+          {session?.role === "admin" && <NavLink to="/admin/customers">Customers</NavLink>}
+          {session?.role === "user" && <NavLink to="/me">My accounts</NavLink>}
+          {session?.role === "master" && <NavLink to="/dashboard">Cluster dashboard</NavLink>}
         </nav>
         <div className="who">
           <span className="muted">
             {session?.username}
-            {session?.role === "admin" && <span className="badge badge-role">admin</span>}
+            {session?.role !== "user" && <span className="badge badge-role">{session?.role}</span>}
           </span>
           <button type="button" className="btn btn-ghost" onClick={logout}>
             Sign out
